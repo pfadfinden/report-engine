@@ -35,7 +35,6 @@ export function createIndexRouter(services: AppServices): Router {
       };
 
       const principal = req.principal as Principal;
-      res.locals.principal = principal;
       res.locals.title = 'Bericht erstellen';
 
       const groupsStartedAt = performance.now();

@@ -33,7 +33,6 @@ export function createPersonalRouter(services: AppServices, config: AppConfig): 
   router.get('/personal', async function (req: Request, res: Response, next: NextFunction) {
     try {
       const principal = req.principal as Principal;
-      res.locals.principal = principal;
       res.locals.title = 'Bescheinigungen';
 
       const people = personalReportPeopleFor(principal);
