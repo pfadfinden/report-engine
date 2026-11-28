@@ -14,6 +14,8 @@ block content
         if downloadUrl
           .alert.alert--success
             .alert_title Dein Bericht ist fertig.
+            //- Only revealed by auto-download.js, as it would be untrue without JavaScript.
+            p(data-auto-download-hint, hidden) Der Download startet automatisch. Falls nicht, nutze „Bericht herunterladen“.
         else if statusLabel === "FAILED"
           .alert.alert--error
             .alert_title Die Berichtserstellung ist fehlgeschlagen.
@@ -29,7 +31,7 @@ block content
           //- for doesn't pop into existence on a refresh - a real <button disabled> rather than
           //- a dead link, so it is announced as unavailable instead of merely looking greyed.
           if downloadUrl
-            a.btn(href=downloadUrl) Bericht herunterladen
+            a.btn(href=downloadUrl, data-auto-download) Bericht herunterladen
           else
             button.btn(type="button", disabled) Bericht herunterladen
           if regenerateUrl
@@ -52,3 +54,7 @@ block content
             +tippSection('Tipp: Bericht mit gleichen Einstellungen erneut erstellen?', 'Lesezeichen hinzufügen oder URL mit anderen teilen:', regenerateUrl)
 
           +problemeSection(debugLines)
+
+block scripts
+  if downloadUrl
+    script(src="/auto-download.js", defer)

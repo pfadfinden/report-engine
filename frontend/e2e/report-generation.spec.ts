@@ -40,6 +40,9 @@ test('selecting a group and report, filling its parameter, and generating a repo
   // parameters (e.g. p_gruppe_id) are already named with a "p_" prefix in metadata.yaml.
   await page.fill('input[name="p_p_joined_after"]', '2021-01-01');
   await page.selectOption('select[name="outputFormat"]', 'pdf');
+  // Registered before submitting: the automatic download can start as soon as the report is done.
+  const autoDownloadPromise = page.waitForEvent('download', { timeout: 30_000 });
+  autoDownloadPromise.catch(() => {}); // a failed report is reported by the assertion below instead
   await page.getByRole('button', { name: 'Bericht generieren' }).click();
 
   await expect(page).toHaveURL(/\/executions\/.+/);
@@ -49,6 +52,9 @@ test('selecting a group and report, filling its parameter, and generating a repo
   await expect(downloadLink.or(failedAlert)).toBeVisible({ timeout: 30_000 });
   await expect(failedAlert, 'report generation should not have failed').toBeHidden();
 
+  await autoDownloadPromise;
+
+  // The link still works as the manual fallback.
   const downloadPromise = page.waitForEvent('download');
   await downloadLink.click();
   const download = await downloadPromise;
