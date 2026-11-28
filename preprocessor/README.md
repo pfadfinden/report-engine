@@ -87,7 +87,9 @@ complex: false # optional, default: false, Add warning to users that report requ
 individualPersonReport: false
 
 # restrict report usage: (leave away for unrestricted access)
-# onlyWithRole: the user must hold one of these Hitobito role classes (role_class) on the selected group itself, or on an ancestor.
+# onlyWithRole: the user must hold one of these Hitobito role classes (role_class), either on the selected group itself
+# or with a layer permission reaching it: layer_full/layer_read cover the groups of the role's layer,
+# layer_and_below_full/_read/_read_details that layer and everything below it.
 onlyWithRole: ["Group::Bundesgeschaeftsstelle::Bundesgeschaeftsfuehrung"]
 onlyForType: ["Group::Region","Group::Local"]
 

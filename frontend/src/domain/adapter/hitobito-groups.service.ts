@@ -1,13 +1,9 @@
 import { Group, GroupId } from '../model/group';
+import { layerReach, LayerReach } from '../model/layer-reach';
 import { Principal, PrincipalId } from '../model/principal';
 import { GroupsService } from '../port/groups.service';
 import { resilientFetch } from '../../resilience/resilient-fetch';
 import * as logger from '../../telemetry/logger';
-
-// Permissions that grant access to a group's entire *layer* and everything
-// below it, not just the specific group the role is attached to. See
-// "permissions" in each of the principal's resolved roles.
-const SUBTREE_PERMISSIONS = ['layer_and_below_read', 'layer_and_below_full'];
 
 const FILTER_CHUNK_SIZE = 100;
 const GROUP_FIELDS = 'name,type,parent_id,layer_group_id';
@@ -20,20 +16,10 @@ interface HitobitoGroupResource {
     parent_id: number | null;
     // The nearest layer group at or above this group (equals its own id for
     // a layer group itself). A role's groupId is often a non-layer group
-    // (e.g. an office/committee) nested under a layer, so "layer and below"
-    // access has to expand from here, not from the role's own groupId.
+    // (e.g. an office/committee) nested under a layer, so layer permissions
+    // have to expand from here, not from the role's own groupId.
     layer_group_id: number | null;
   };
-}
-
-interface GroupWithLayer extends Group {
-  layerGroupId: GroupId | null;
-}
-
-// layerGroupId is only needed internally, to resolve subtree roots — strip
-// it before a group is added to a result the rest of the app consumes.
-function toGroup({ id, name, type, parentId }: GroupWithLayer): Group {
-  return { id, name, type, parentId };
 }
 
 interface HitobitoGroupsDocument {
@@ -68,9 +54,9 @@ const HITOBITO_REQUEST_TIMEOUT_MS = 15_000;
  * Resolves a principal's groups against the Hitobito API (see <apiUrl>/api/openapi.yaml).
  *
  * Every group referenced by a role in the principal's "roles" claim is included, extended
- * with its Hitobito group type. Roles carrying "layer_and_below_read"/"layer_and_below_full"
- * additionally pull in that group's full subtree, since those permissions grant access to
- * the group and everything below it.
+ * with its Hitobito group type. Layer permissions (see model/layer-reach.ts) additionally
+ * pull in groups from the layer of the role's group: "layer_and_below_*" the layer's full
+ * subtree, "layer_full"/"layer_read" only the groups belonging to that layer.
  *
  * Results are cached per principal (stale-while-revalidate): fresh for `cacheTtlMs`; for a
  * further `maxStaleMs` the previous result is still returned immediately while a single
@@ -155,51 +141,70 @@ export class HitobitoGroupsService implements GroupsService {
 
     const groups = new Map<GroupId, Group>();
     for (const group of directGroups) {
-      groups.set(group.id, toGroup(group));
+      groups.set(group.id, group);
     }
 
-    // Roles are commonly attached to a non-layer group (e.g. an office),
-    // so the subtree for "layer and below" has to expand from that group's
-    // enclosing layer, not from the role's own groupId.
-    const layerRootIds = [
+    // Roles are commonly attached to a non-layer group (e.g. an office), so layer
+    // permissions have to expand from that group's enclosing layer, not from the
+    // role's own groupId.
+    const layerIdsWithReach = (reach: LayerReach) => [
       ...new Set(
         principal.roles
-          .filter((role) => role.permissions.some((permission) => SUBTREE_PERMISSIONS.includes(permission)))
+          .filter((role) => layerReach(role.permissions) === reach)
           .map((role) => layerGroupIdByGroupId.get(role.groupId))
           .filter((id): id is GroupId => id != null),
       ),
     ];
+    const subtreeRootIds = layerIdsWithReach('layer_and_below');
+    // A layer already expanded with everything below it needs no second walk.
+    const singleLayerRootIds = layerIdsWithReach('layer').filter((id) => !subtreeRootIds.includes(id));
+    const layerRootIds = [...subtreeRootIds, ...singleLayerRootIds];
 
     if (layerRootIds.length > 0) {
       // A role can be attached directly to a layer group, in which case
       // it's already in `groups` above — no need to re-fetch it. The remaining roots and the
-      // subtree walk are independent, so they run concurrently.
+      // subtree walks are independent, so they run concurrently.
       const unfetchedLayerRootIds = layerRootIds.filter((id) => !groups.has(id));
-      const [layerRoots, subtree] = await Promise.all([
+      const [layerRoots, subtree, singleLayers] = await Promise.all([
         unfetchedLayerRootIds.length > 0
           ? this.fetchGroups({ 'filter[id][eq]': unfetchedLayerRootIds })
-          : Promise.resolve([] as GroupWithLayer[]),
-        this.fetchSubtrees(layerRootIds),
+          : Promise.resolve([] as Group[]),
+        this.fetchSubtrees(subtreeRootIds),
+        // Stops at the next layer: a child that is its own layer belongs to a lower one.
+        this.fetchSubtrees(
+          singleLayerRootIds,
+          (child) => child.layerGroupId !== null && child.layerGroupId !== child.id,
+        ),
       ]);
-      for (const group of [...layerRoots, ...subtree]) {
-        groups.set(group.id, toGroup(group));
+      for (const group of [...layerRoots, ...subtree, ...singleLayers]) {
+        groups.set(group.id, group);
       }
     }
 
     return [...groups.values()];
   }
 
-  private async fetchSubtrees(rootGroupIds: ReadonlyArray<GroupId>): Promise<GroupWithLayer[]> {
+  // Breadth-first walk below the given groups. Children rejected by `include` are
+  // left out together with everything beneath them.
+  private async fetchSubtrees(
+    rootGroupIds: ReadonlyArray<GroupId>,
+    include: (child: Group) => boolean = () => true,
+  ): Promise<Group[]> {
     const startedAt = performance.now();
     let levels = 0;
-    const subtree: GroupWithLayer[] = [];
+    const subtree: Group[] = [];
     let frontier = [...new Set(rootGroupIds)];
+    if (frontier.length === 0) {
+      return subtree;
+    }
 
     while (frontier.length > 0) {
       levels++;
-      const children = await this.fetchGroups({
-        'filter[parent_id][eq]': frontier,
-      });
+      const children = (
+        await this.fetchGroups({
+          'filter[parent_id][eq]': frontier,
+        })
+      ).filter(include);
       subtree.push(...children);
       frontier = children.map((group) => group.id);
     }
@@ -213,12 +218,12 @@ export class HitobitoGroupsService implements GroupsService {
     return subtree;
   }
 
-  private async fetchGroups(filters: Record<string, ReadonlyArray<string>>): Promise<GroupWithLayer[]> {
+  private async fetchGroups(filters: Record<string, ReadonlyArray<string>>): Promise<Group[]> {
     const [listKey, listValues] = Object.entries(filters).reduce((a, b) => (b[1].length > a[1].length ? b : a));
     if (listValues.length <= FILTER_CHUNK_SIZE) {
       return this.fetchGroupsChunk(filters);
     }
-    const results: GroupWithLayer[] = [];
+    const results: Group[] = [];
     for (let i = 0; i < listValues.length; i += FILTER_CHUNK_SIZE) {
       results.push(
         ...(await this.fetchGroupsChunk({ ...filters, [listKey]: listValues.slice(i, i + FILTER_CHUNK_SIZE) })),
@@ -227,7 +232,7 @@ export class HitobitoGroupsService implements GroupsService {
     return results;
   }
 
-  private async fetchGroupsChunk(filters: Record<string, ReadonlyArray<string>>): Promise<GroupWithLayer[]> {
+  private async fetchGroupsChunk(filters: Record<string, ReadonlyArray<string>>): Promise<Group[]> {
     const firstUrl = this.buildGroupsUrl(filters);
     const firstDocument = await this.fetchGroupsDocument(firstUrl);
     const documents = [firstDocument];

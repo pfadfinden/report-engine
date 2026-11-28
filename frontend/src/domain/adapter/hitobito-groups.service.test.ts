@@ -74,7 +74,7 @@ test('resolves the type for a group referenced by a role without subtree access'
   const sut = new HitobitoGroupsService(API_URL, API_TOKEN);
   const groups = await sut.findFor(principal([role({ groupId: '1', permissions: ['contact_data'] })]));
 
-  expect(groups).toEqual([{ id: '1', name: 'Bundesamt', type: 'Group::Bundesamt', parentId: null }]);
+  expect(groups).toEqual([{ id: '1', name: 'Bundesamt', type: 'Group::Bundesamt', parentId: null, layerGroupId: '1' }]);
   expect(fetchMock).toHaveBeenCalledTimes(1);
 
   const requestedUrl = new URL(fetchMock.mock.calls[0][0] as string);
@@ -112,10 +112,10 @@ test("expands a role's own layer group into its full subtree when it grants laye
   // already known to be its own layer root — no redundant re-fetch.
   expect(fetchMock).toHaveBeenCalledTimes(4);
   expect(groups).toEqual([
-    { id: '1', name: 'Bund', type: 'Group::Bund', parentId: null },
-    { id: '2', name: 'Region A', type: 'Group::Region', parentId: '1' },
-    { id: '3', name: 'Region B', type: 'Group::Region', parentId: '1' },
-    { id: '4', name: 'Stamm X', type: 'Group::Stamm', parentId: '2' },
+    { id: '1', name: 'Bund', type: 'Group::Bund', parentId: null, layerGroupId: '1' },
+    { id: '2', name: 'Region A', type: 'Group::Region', parentId: '1', layerGroupId: '2' },
+    { id: '3', name: 'Region B', type: 'Group::Region', parentId: '1', layerGroupId: '3' },
+    { id: '4', name: 'Stamm X', type: 'Group::Stamm', parentId: '2', layerGroupId: '2' },
   ]);
 
   const firstLevelUrl = new URL(fetchMock.mock.calls[1][0] as string);
@@ -151,9 +151,10 @@ test("expands to the role's enclosing layer (not the role's own group) when the 
       name: 'Bundesamt',
       type: 'Group::Bundesgeschaeftsstelle',
       parentId: '1',
+      layerGroupId: '1',
     },
-    { id: '1', name: 'Bund', type: 'Group::Bund', parentId: null },
-    { id: '2', name: 'Region A', type: 'Group::Region', parentId: '1' },
+    { id: '1', name: 'Bund', type: 'Group::Bund', parentId: null, layerGroupId: '1' },
+    { id: '2', name: 'Region A', type: 'Group::Region', parentId: '1', layerGroupId: '2' },
   ]);
 
   const layerFetchUrl = new URL(fetchMock.mock.calls[1][0] as string);
@@ -161,6 +162,42 @@ test("expands to the role's enclosing layer (not the role's own group) when the 
 
   const subtreeUrl = new URL(fetchMock.mock.calls[2][0] as string);
   expect(subtreeUrl.searchParams.get('filter[parent_id][eq]')).toBe('1');
+});
+
+test.each(['layer_full', 'layer_read'])("%s expands only the role's own layer", async (permission) => {
+  // role's own group: an office group inside layer "1"
+  fetchMock.mockResolvedValueOnce(
+    jsonResponse({ data: [groupResource('10', 'Vorstand', 'Group::Vorstand', '1', '1')] }),
+  );
+  fetchMock.mockResolvedValueOnce(jsonResponse({ data: [groupResource('1', 'Stamm', 'Group::Stamm')] }));
+  fetchMock.mockResolvedValueOnce(
+    jsonResponse({
+      data: [
+        groupResource('11', 'Mitglieder', 'Group::Mitglieder', '1', '1'),
+        groupResource('2', 'Lower Layer', 'Group::Stamm', '2', '1'),
+      ],
+    }),
+  );
+  fetchMock.mockResolvedValueOnce(jsonResponse({ data: [] }));
+
+  const sut = new HitobitoGroupsService(API_URL, API_TOKEN);
+  const groups = await sut.findFor(principal([role({ groupId: '10', permissions: [permission] })]));
+
+  expect(groups.map((g) => g.id)).toEqual(['10', '1', '11']);
+  // the lower layer is not descended into
+  const lastUrl = new URL(fetchMock.mock.calls[3][0] as string);
+  expect(lastUrl.searchParams.get('filter[parent_id][eq]')).toBe('11');
+});
+
+test('layer_and_below_read_details expands the full subtree', async () => {
+  fetchMock.mockResolvedValueOnce(jsonResponse({ data: [groupResource('1', 'Bezirk', 'Group::Bezirk')] }));
+  fetchMock.mockResolvedValueOnce(jsonResponse({ data: [groupResource('2', 'Stamm', 'Group::Stamm', '2', '1')] }));
+  fetchMock.mockResolvedValueOnce(jsonResponse({ data: [] }));
+
+  const sut = new HitobitoGroupsService(API_URL, API_TOKEN);
+  const groups = await sut.findFor(principal([role({ groupId: '1', permissions: ['layer_and_below_read_details'] })]));
+
+  expect(groups.map((g) => g.id)).toEqual(['1', '2']);
 });
 
 test('follows pagination links and deduplicates groups shared by multiple roles', async () => {
@@ -182,8 +219,8 @@ test('follows pagination links and deduplicates groups shared by multiple roles'
 
   expect(fetchMock).toHaveBeenCalledTimes(2);
   expect(groups).toEqual([
-    { id: '1', name: 'Group One', type: 'Group::Foo', parentId: null },
-    { id: '2', name: 'Group Two', type: 'Group::Foo', parentId: null },
+    { id: '1', name: 'Group One', type: 'Group::Foo', parentId: null, layerGroupId: '1' },
+    { id: '2', name: 'Group Two', type: 'Group::Foo', parentId: null, layerGroupId: '2' },
   ]);
 });
 

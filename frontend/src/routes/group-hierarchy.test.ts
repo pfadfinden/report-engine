@@ -11,7 +11,7 @@ const DEPTH_1 = '\u00a0\u00a0\u2013 ';
 const DEPTH_2 = '\u00a0\u00a0\u00a0\u00a0\u2013 ';
 
 function group(id: string, name: string, parentId: string | null, type = 'Group::Foo'): Group {
-  return { id, name, type, parentId };
+  return { id, name, type, parentId, layerGroupId: id };
 }
 
 test('returns an empty list for no groups', () => {

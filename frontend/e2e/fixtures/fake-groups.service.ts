@@ -10,6 +10,7 @@ export const E2E_GROUP: Group = {
   name: 'E2E Test Group',
   type: 'Group::Bundesebene',
   parentId: null,
+  layerGroupId: 'e2e-group-1',
 };
 
 export class FakeGroupsService implements GroupsService {
