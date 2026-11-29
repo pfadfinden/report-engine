@@ -15,6 +15,11 @@ updates:
         patterns:
           - "com.azure:*"
           - "com.microsoft.azure*:*"
+      # The core and instrumentation BOMs have to move together: a core release ahead of the
+      # instrumentation one can still compile but fail at runtime (NoClassDefFoundError).
+      opentelemetry:
+        patterns:
+          - "io.opentelemetry*:*"
       netty:
         patterns:
           - "io.netty:*"

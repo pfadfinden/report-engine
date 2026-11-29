@@ -53,11 +53,11 @@ ENV XDG_CACHE_HOME=/tmp/.cache
 # OpenTelemetry Java instrumentation agent - auto-instruments Jetty (Javalin's underlying server)
 # for http.server.* request metrics/spans per the stable HTTP semantic conventions, without this
 # app having to hand-roll that itself. Pinned to the exact release the root pom's
-# opentelemetry-instrumentation-bom-alpha (2.31.1-alpha) already targets, so the agent and this
+# opentelemetry-instrumentation-bom-alpha (2.34.0-alpha) already targets, so the agent and this
 # app's library instrumentation versions can't drift apart. See Telemetry.java for how this app's
 # own manual instrumentation defers to the agent (when present) instead of fighting it for
 # GlobalOpenTelemetry.
-ARG OTEL_JAVAAGENT_VERSION=2.31.1
+ARG OTEL_JAVAAGENT_VERSION=2.34.0
 RUN curl -fsSL -o /opt/opentelemetry-javaagent.jar \
     "https://github.com/open-telemetry/opentelemetry-java-instrumentation/releases/download/v${OTEL_JAVAAGENT_VERSION}/opentelemetry-javaagent.jar"
 
