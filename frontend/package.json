@@ -45,7 +45,7 @@
     "http-errors": "^2.0.1",
     "jose": "^6.2.11",
     "morgan": "^1.12.1",
-    "openid-client": "^6.8.9",
+    "openid-client": "^6.9.1",
     "pug": "^3.0.4"
   },
   "devDependencies": {
