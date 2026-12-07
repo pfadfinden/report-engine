@@ -44,7 +44,7 @@ jobs:
       # a plain push to main has no tag to attach a release to.
       - name: Upload JAR File as Release Artefact
         if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           files: preprocessor/target/preprocessor.jar
 
@@ -109,7 +109,7 @@ jobs:
       # a plain push to main has no tag to attach a release to.
       - name: Upload JAR File as Release Artefact
         if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           files: local-report-executor/target/local-report-executor.jar
 
